@@ -69,20 +69,51 @@ fun RestaurantDetailScreen(
     onBack: () -> Unit,
     onOpenCart: () -> Unit
 ) {
-    val restaurant = viewModel.getRestaurantById(restaurantId)
+    val allRestaurants by viewModel.allRestaurants.collectAsState()
+    val allFoods by viewModel.allFoods.collectAsState()
+    val restaurant = allRestaurants.firstOrNull { it.restaurantId == restaurantId }
     val userLocation by viewModel.userLocation.collectAsState()
     val favoriteIds by viewModel.favoriteIds.collectAsState()
     val cartItems by viewModel.cartItems.collectAsState()
     val pendingSwitch by viewModel.pendingCartSwitch.collectAsState()
 
-    if (restaurant == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Restoran tidak ditemukan")
+    if (restaurant == null || !restaurant.isVisibleToCustomer()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(FoodMapColors.Background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = if (restaurant?.isBlocked == true) "Toko ini sedang diblokir oleh Admin" else "Restoran tidak tersedia",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = FoodMapColors.Error
+                )
+                if (restaurant?.isBlocked == true && restaurant.blockReason.isNotBlank()) {
+                    Text(
+                        text = "Alasan: ${restaurant.blockReason}",
+                        fontSize = 13.sp,
+                        color = FoodMapColors.TextSecondary
+                    )
+                }
+                TextButton(onClick = onBack) {
+                    Text("Kembali ke Beranda", color = FoodMapColors.Primary, fontWeight = FontWeight.Medium)
+                }
+            }
         }
         return
     }
 
-    val allMenus = remember(restaurantId) { viewModel.getFoodsForRestaurant(restaurantId) }
+    // Reaktif secara real-time: begitu Admin Web klik Approve produk, menu langsung muncul di sini!
+    val allMenus = remember(restaurantId, allFoods) {
+        allFoods.filter { it.restaurantId == restaurantId && it.isApproved() }
+    }
     val menuCategories = remember(allMenus) {
         listOf("Semua Menu") + allMenus.map { it.kategoriMenu }.distinct()
     }
@@ -307,14 +338,37 @@ fun RestaurantDetailScreen(
                 }
             }
 
-            items(visibleMenus, key = { it.foodId }) { food ->
-                val qty = cartItems.firstOrNull { it.food.foodId == food.foodId }?.quantity ?: 0
-                FoodMenuCard(
-                    food = food,
-                    quantity = qty,
-                    onIncrement = { viewModel.addToCart(restaurant, food) },
-                    onDecrement = { viewModel.decrementFromCart(food.foodId) }
-                )
+            if (visibleMenus.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = FoodMapColors.SurfaceCard,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("Belum ada menu yang tampil", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Seller dapat mengajukan menu baru lewat akun Restoran → tab Produk, lalu disetujui oleh Admin Web.",
+                                fontSize = 12.sp,
+                                color = FoodMapColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(visibleMenus, key = { it.foodId }) { food ->
+                    val qty = cartItems.firstOrNull { it.food.foodId == food.foodId }?.quantity ?: 0
+                    FoodMenuCard(
+                        food = food,
+                        quantity = qty,
+                        onIncrement = { viewModel.addToCart(restaurant, food) },
+                        onDecrement = { viewModel.decrementFromCart(food.foodId) }
+                    )
+                }
             }
 
             item { Spacer(Modifier.height(8.dp)) }

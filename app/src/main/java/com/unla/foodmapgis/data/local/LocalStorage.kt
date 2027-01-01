@@ -65,6 +65,13 @@ class LocalStorage(context: Context) {
     fun isSeeded(): Boolean = prefs.getBoolean(KEY_SEEDED, false)
     fun markSeeded() = prefs.edit().putBoolean(KEY_SEEDED, true).apply()
 
+    fun saveServerUrl(url: String) {
+        prefs.edit().putString(KEY_SERVER_URL, url.trim()).apply()
+    }
+
+    fun loadServerUrl(defaultUrl: String): String =
+        prefs.getString(KEY_SERVER_URL, null)?.takeIf { it.isNotBlank() } ?: defaultUrl
+
     private fun <T> putJson(key: String, value: T) {
         prefs.edit().putString(key, gson.toJson(value)).apply()
     }
@@ -88,5 +95,6 @@ class LocalStorage(context: Context) {
         private const val KEY_ORDER_DETAILS = "order_details"
         private const val KEY_DELIVERY_LOCS = "delivery_locations"
         private const val KEY_SEEDED = "is_seeded"
+        private const val KEY_SERVER_URL = "admin_server_url"
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
@@ -72,8 +73,23 @@ fun ProfileScreen(
     val foods by viewModel.allFoods.collectAsState()
     val isOnline by viewModel.isOnline.collectAsState()
     val simOffline by viewModel.simulateOffline.collectAsState()
+    val isServerConnected by viewModel.isServerConnected.collectAsState()
+    val serverUrl by viewModel.serverUrl.collectAsState()
 
     var showGisSummary by remember { mutableStateOf(false) }
+    var showServerDialog by remember { mutableStateOf(false) }
+
+    if (showServerDialog) {
+        AdminServerConfigDialog(
+            currentUrl = serverUrl,
+            isConnected = isServerConnected,
+            onDismiss = { showServerDialog = false },
+            onSave = { newUrl ->
+                viewModel.updateAdminServerUrl(newUrl)
+                showServerDialog = false
+            }
+        )
+    }
 
     val myOrders = orders.filter { user == null || it.userId == user?.userId }
 
@@ -164,10 +180,17 @@ fun ProfileScreen(
                         )
                         HorizontalDivider(color = FoodMapColors.Outline)
                         ProfileMenuRow(
+                            icon = if (isServerConnected) Icons.Outlined.CloudDone else Icons.Outlined.Storage,
+                            title = if (isServerConnected) "Server Web Admin Terhubung (Real-Time)" else "Koneksi Server Web Admin",
+                            subtitle = if (isServerConnected) "$serverUrl · Sinkron otomatis" else "$serverUrl · Ketuk untuk atur IP / USB",
+                            onClick = { showServerDialog = true }
+                        )
+                        HorizontalDivider(color = FoodMapColors.Outline)
+                        ProfileMenuRow(
                             icon = Icons.Outlined.Storage,
                             title = if (viewModel.repository.isFirebaseEnabled) "Firebase Firestore Aktif" else "Cache Lokal & Spatial Store",
-                            subtitle = "${restaurants.size} restoran · ${foods.size} menu tersimpan offline",
-                            onClick = {}
+                            subtitle = "${restaurants.count { it.isVisibleToCustomer() }} restoran aktif · ${foods.count { it.isApproved() }} menu disetujui",
+                            onClick = { viewModel.refreshAdminSync() }
                         )
                         HorizontalDivider(color = FoodMapColors.Outline)
                         ProfileMenuRow(

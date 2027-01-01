@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KantinKita GIS — Panel Admin Web (Real-Time)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+
+  <!-- ===================== LOGIN ADMIN ===================== -->
+  <section id="login-view" class="login-shell">
+    <div class="login-card">
+      <div class="brand-badge">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+          <circle cx="12" cy="9" r="2.5"/>
+        </svg>
+      </div>
+      <h1>KantinKita GIS Admin</h1>
+      <p class="login-sub">Panel Web Terpisah · Terintegrasi Real-Time dengan Aplikasi Mobile Android</p>
+
+      <form id="login-form" class="login-form">
+        <div class="field">
+          <label for="login-email">Email Admin</label>
+          <input id="login-email" type="email" value="admin@unla.ac.id" placeholder="admin@unla.ac.id" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Kata Sandi</label>
+          <input id="login-password" type="password" value="admin123456" placeholder="Masukkan kata sandi" required />
+        </div>
+        <div id="login-error" class="alert-error hidden"></div>
+        <button type="submit" id="login-btn" class="btn btn-primary btn-full">Masuk ke Panel Admin</button>
+      </form>
+
+      <div class="login-hint">
+        <strong>Akun Demo Admin:</strong> <code>admin@unla.ac.id</code> · Sandi: <code>admin123456</code>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== MAIN ADMIN SHELL ===================== -->
+  <div id="app-view" class="app-shell hidden">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mini">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/>
+            <circle cx="12" cy="9" r="2.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">KantinKita GIS</div>
+          <div class="brand-sub">Admin Control Panel</div>
+        </div>
+      </div>
+
+      <div class="live-status-box" id="sse-indicator">
+        <span class="pulse-dot"></span>
+        <div>
+          <div class="live-label" id="sse-text">Menghubungkan...</div>
+          <div class="live-meta" id="sse-meta">Menunggu sinkronisasi</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-tab="map">
+          <span class="nav-icon">🗺️</span>
+          <span>Peta Titik Seller (GIS)</span>
+          <span class="nav-badge badge-green" id="badge-map">0</span>
+        </button>
+        <button class="nav-item" data-tab="products">
+          <span class="nav-icon">🍔</span>
+          <span>Pengajuan Produk</span>
+          <span class="nav-badge badge-amber hidden" id="badge-products">0</span>
+        </button>
+        <button class="nav-item" data-tab="sellers">
+          <span class="nav-icon">🏪</span>
+          <span>Kelola &amp; Blokir Seller</span>
+          <span class="nav-badge badge-red hidden" id="badge-sellers">0</span>
+        </button>
+        <button class="nav-item" data-tab="orders">
+          <span class="nav-icon">🛵</span>
+          <span>Pesanan Real-Time</span>
+          <span class="nav-badge badge-neutral" id="badge-orders">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="admin-info">
+          <div class="admin-avatar">AD</div>
+          <div class="admin-meta">
+            <div class="admin-name" id="admin-name">Admin UNLA</div>
+            <div class="admin-email" id="admin-email">admin@unla.ac.id</div>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn btn-outline-danger btn-sm btn-full">Keluar</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <h2 id="page-title">Dashboard Pemantauan Real-Time</h2>
+          <p id="page-subtitle">Ringkasan seller, persetujuan produk, dan pantauan titik GIS sekitar Kampus UNLA</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-refresh" class="btn btn-secondary btn-sm">↻ Sinkronkan</button>
+          <button id="btn-quick-map" class="btn btn-primary btn-sm">🗺️ Buka Peta Seller</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Seller Aktif (Disetujui)</div>
+            <div class="kpi-value text-green" id="kpi-active-sellers">0</div>
+            <div class="kpi-hint">Tampil di Beranda &amp; Peta Mobile</div>
+          </div>
+          <div class="kpi-card kpi-amber">
+            <div class="kpi-label">Menunggu Persetujuan</div>
+            <div class="kpi-value text-amber" id="kpi-pending-total">0</div>
+            <div class="kpi-hint" id="kpi-pending-detail">0 produk · 0 seller baru</div>
+          </div>
+          <div class="kpi-card kpi-red">
+            <div class="kpi-label">Seller Diblokir</div>
+            <div class="kpi-value text-red" id="kpi-blocked-sellers">0</div>
+            <div class="kpi-hint">Disembunyikan dari aplikasi User</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Produk Aktif</div>
+            <div class="kpi-value text-dark" id="kpi-active-foods">0</div>
+            <div class="kpi-hint" id="kpi-orders-detail">0 pesanan tercatat</div>
+          </div>
+        </div>
+
+        <div class="dashboard-split">
+          <!-- Antrean Pengajuan Cepat -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h3>Antrean Pengajuan Terbaru</h3>
+                <p>Produk &amp; seller baru dari aplikasi Mobile langsung masuk real-time di sini</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" onclick="switchTab('products')">Lihat Semua →</button>
+            </div>
+            <div id="dash-pending-list" class="stack-list"></div>
+          </div>
+
+          <!-- Log Aktivitas Real-Time -->
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <h3>Aktivitas Real-Time</h3>
+                <p>Log integrasi langsung antara Mobile Android &amp; Web Admin</p>
+              </div>
+              <span class="chip chip-green">● LIVE</span>
+            </div>
+            <div id="dash-activity-log" class="activity-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: PETA TITIK JUALAN SELLER (GIS) -->
+      <section id="tab-map" class="tab-panel">
+        <div class="map-layout">
+          <div class="map-sidebar">
+            <div class="map-sidebar-head">
+              <h3>Titik Jualan Seller</h3>
+              <p>Klik seller untuk zoom langsung ke koordinat jualannya di peta</p>
+              <input id="map-search" type="search" class="search-input" placeholder="Cari nama warung atau alamat..." />
+              <div class="chip-row" id="map-filter-chips">
+                <button class="filter-chip active" data-filter="all">Semua</button>
+                <button class="filter-chip" data-filter="approved">Aktif</button>
+                <button class="filter-chip" data-filter="pending">Pending</button>
+                <button class="filter-chip" data-filter="blocked">Diblokir</button>
+              </div>
+            </div>
+            <div id="map-seller-list" class="map-seller-list"></div>
+          </div>
+
+          <div class="map-stage">
+            <div class="map-toolbar">
+              <div class="legend-row">
+                <span><i class="dot dot-green"></i> Aktif</span>
+                <span><i class="dot dot-amber"></i> Menunggu</span>
+                <span><i class="dot dot-red"></i> Diblokir</span>
+                <span><i class="dot dot-blue"></i> Kampus UNLA</span>
+              </div>
+              <button id="btn-fit-unla" class="btn btn-secondary btn-xs">Fokus Semua Titik UNLA</button>
+            </div>
+            <div id="gis-map" class="gis-map-canvas"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PENGAJUAN PRODUK -->
+      <section id="tab-products" class="tab-panel">
+        <div class="toolbar-row">
+          <div class="chip-row" id="product-filter-chips">
+            <button class="filter-chip active" data-filter="pending">Menunggu Persetujuan</button>
+            <button class="filter-chip" data-filter="approved">Disetujui</button>
+            <button class="filter-chip" data-filter="rejected">Ditolak</button>
+            <button class="filter-chip" data-filter="all">Semua Produk</button>
+          </div>
+          <input id="product-search" type="search" class="search-input search-compact" placeholder="Cari produk atau nama seller..." />
+        </div>
+        <div id="products-container" class="card-grid"></div>
+      </section>
+
+      <!-- TAB 4: KELOLA & BLOKIR SELLER -->
+      <section id="tab-sellers" class="tab-panel">
+        <div class="toolbar-row">
+          <div class="chip-row" id="seller-filter-chips">
+            <button class="filter-chip active" data-filter="all">Semua Seller</button>
+            <button class="filter-chip" data-filter="approved">Aktif</button>
+            <button class="filter-chip" data-filter="pending">Menunggu Apply</button>
+            <button class="filter-chip" data-filter="blocked">Diblokir</button>
+          </div>
+          <input id="seller-search" type="search" class="search-input search-compact" placeholder="Cari seller, pemilik, atau alamat..." />
+        </div>
+        <div id="sellers-container" class="seller-table-wrap"></div>
+      </section>
+
+      <!-- TAB 5: PESANAN REAL-TIME -->
+      <section id="tab-orders" class="tab-panel">
+        <div class="panel-card">
+          <div class="panel-head">
+            <div>
+              <h3>Pesanan Masuk dari Aplikasi Mobile</h3>
+              <p>Terhubung real-time dengan transaksi Pelanggan, Restoran, dan Kurir di Android</p>
+            </div>
+          </div>
+          <div id="orders-container"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================== MODAL ALASAN (BLOKIR / TOLAK) ===================== -->
+  <div id="reason-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modal-title">Konfirmasi</h3>
+      <p id="modal-desc" class="muted"></p>
+      <div id="modal-presets" class="preset-row"></div>
+      <textarea id="modal-reason" rows="3" placeholder="Tuliskan alasan di sini..."></textarea>
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-secondary">Batal</button>
+        <button id="modal-confirm" class="btn btn-danger">Konfirmasi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>

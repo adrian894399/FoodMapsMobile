@@ -1,47 +1,65 @@
-# KantinKita GIS — Aplikasi Pemesanan Makanan Berbasis Lokasi (GIS & Android)
+# KantinKita GIS — Aplikasi Pemesanan Makanan Berbasis Lokasi (GIS, Android & Web Admin Real-Time)
 
-> **Tugas Praktikum Mata Kuliah Geographic Information System (GIS)**  
+> **Tugas Proyek Mata Kuliah Sistem Informasi Geografis (GIS)**  
 > **Disusun oleh:** Adrian Akbar Firdaus (NIM `41155050240017`)  
-> **Program Studi:** Teknik Informatika, Universitas Langlangbuana · Kelas A1 · Semester Ganjil 2026
+> **Dosen Pengampu:** Dr. Yiyi Supendi, S.Kom., M.T.  
+> **Program Studi:** Teknik Informatika, Universitas Langlangbuana · Bandung
 
 ---
 
-## 1. Latar Belakang
+## Struktur Repositori
 
-Mahasiswa dan warga di sekitar kampus **Universitas Langlangbuana (UNLA), Jl. Karapitan No. 116, Bandung** sering mengalami kesulitan untuk mengetahui warung atau restoran apa saja yang dekat dengan posisi mereka, berapa jarak pastinya, dan apakah makanan sedang diantar ke lokasi tujuan. Informasi tempat makan biasanya tersebar dan tidak terhubung dengan peta digital.
+| Folder | Isi |
+| --- | --- |
+| `app/` | Source code aplikasi **Mobile Android** (Kotlin, Jetpack Compose, MapLibre + OpenStreetMap, OSRM, SSE Real-Time) |
+| `web-admin/` | Source code **Platform Web Administrator** + Backend REST API & SSE Real-Time (Node.js, SQLite, HTML/CSS/JS, Leaflet + OpenStreetMap) |
+| `database/` | Ekspor database aplikasi SQL (`foodmap_gis_kantinkita.sql`) dari database terpusat 9 tabel |
 
-**KantinKita GIS** dibangun sebagai aplikasi Android native (Kotlin + Jetpack Compose) yang menerapkan konsep **Geographic Information System (GIS)** secara langsung untuk menyelesaikan masalah tersebut:
+---
+
+## 1. Latar Belakang & Integrasi Platform
+
+Mahasiswa dan warga di sekitar kampus **Universitas Langlangbuana (UNLA), Jl. Karapitan No. 116, Bandung** sering mengalami kesulitan untuk mengetahui warung atau restoran apa saja yang dekat dengan posisi mereka, berapa jarak pastinya, dan apakah makanan sedang diantar ke lokasi tujuan. Di sisi lain, administrator membutuhkan panel web terpisah untuk mengelola persetujuan produk seller, memblokir seller bermasalah, dan memantau titik lokasi jualan seller pada peta GIS secara real-time.
+
+**KantinKita GIS** memisahkan platform secara jelas namun saling terhubung **real-time (REST API + Server-Sent Events / SSE)** pada satu basis data terpusat:
+- **Platform Android (`app/`)** — digunakan oleh **Pelanggan**, **Seller (Restoran)**, dan **Kurir**.
+- **Platform Web (`web-admin/`)** — digunakan khusus oleh **Administrator** untuk dashboard statistik, peta titik jualan seller (GIS), approval/penolakan produk & seller baru, blokir/buka blokir seller, dan monitoring pesanan real-time.
 
 | Masalah | Solusi dalam Aplikasi |
 | --- | --- |
 | Sulit mengetahui restoran terdekat | Pencarian restoran terdekat berbasis GPS & rumus **Haversine** |
-| Jarak dan lokasi restoran tidak jelas | Visualisasi seluruh restoran sebagai marker pada peta digital gratis (**MapLibre + OpenStreetMap**) |
-| Status pesanan tidak transparan | Pelacakan pesanan real-time, rute pengantaran (polyline), dan posisi kurir bergerak |
-| Data penjual sekitar kampus belum terpetakan | Basis data spasial berisi **10 restoran berkoordinat** dan **26 menu makanan** di sekitar UNLA |
+| Jarak dan lokasi restoran tidak jelas | Visualisasi seluruh restoran sebagai marker pada peta digital gratis (**MapLibre & Leaflet + OpenStreetMap**) |
+| Pengajuan menu/toko & seller bermasalah belum terkendali | Panel **Web Admin** real-time untuk **Apply/Approve produk & seller**, **Blokir/Buka Blokir seller**, dan **Peta GIS Titik Jualan** |
+| Status pesanan tidak transparan | Pelacakan pesanan real-time, rute pengantaran (polyline OSRM), dan posisi kurir bergerak tiap 2 detik |
 
-### Ringkasan 8 Fitur GIS Wajib & Teknologi Gratis
+### Ringkasan Fitur GIS & Teknologi Gratis
 Aplikasi ini dirancang **100% gratis tanpa API Key Google Maps dan tanpa kartu kredit**:
 
 1. **GPS** — Mengambil koordinat pengguna lewat `FusedLocationProviderClient` dengan izin lokasi runtime.
 2. **Geolocation** — Menampilkan titik biru posisi pengguna (`#378ADD`) pada peta + opsi **Pilih Titik Manual** bila GPS ditolak/kurang akurat.
-3. **Digital Mapping** — Menggunakan **MapLibre Android SDK (OpenGL)** dengan tile **OpenStreetMap**.
-4. **Spatial Database** — 7 tabel/koleksi (`users`, `restaurants`, `foods`, `orders`, `order_details`, `couriers`, `delivery_locations`) dengan dukungan dual-mode **Firebase Cloud Firestore** (offline persistence) dan cache lokal.
-5. **Nearest Restaurant** — Mengurutkan 10 restoran dari jarak terdekat pada halaman **Beranda**.
+3. **Digital Mapping** — Menggunakan **MapLibre Android SDK (OpenGL)** pada Mobile dan **Leaflet.js** pada Web Admin dengan tile **OpenStreetMap**.
+4. **Spatial Database** — 9 tabel terpusat (`admins`, `users`, `restaurants`, `foods`, `couriers`, `orders`, `order_details`, `delivery_locations`, `activity_logs`) pada SQLite (`foodmap_gis.db` / `database/foodmap_gis_kantinkita.sql`) + cache lokal offline Android.
+5. **Nearest Restaurant** — Mengurutkan restoran aktif (tidak diblokir admin) dari jarak terdekat pada halaman **Beranda**.
 6. **Distance Calculation** — Rumus **Haversine** ($R = 6.371\text{ km}$) dengan tampilan jarak `"250 m"` atau `"1,2 km"`.
 7. **Route Mapping** — Menggambar rute jalan sebagai polyline (OSRM berbasis OSM + fallback waypoint lokal) dengan perbandingan jarak jalan vs garis lurus Haversine.
-8. **Spatial Visualization** — Menampilkan seluruh persebaran 10 restoran sekitar Kampus UNLA sekaligus sebagai marker merah (`#E24B4A`) di halaman **Peta**.
+8. **Spatial Visualization** — Visualisasi persebaran titik restoran sekitar Kampus UNLA pada Peta Mobile dan Peta Pemantauan Seller di Web Admin (Hijau Aktif, Kuning Pending, Merah Diblokir).
 
 ---
 
 ## 2. Cara Masuk ke Aplikasi
 
-### A. Login Menggunakan Akun Demo Siap Pakai
-Saat aplikasi dibuka, kamu bisa langsung masuk menggunakan salah satu akun demo berikut (atau cukup ketuk tombol cepat **Pelanggan / Restoran / Kurir** di bawah tombol *Masuk*):
+### A. Akun Web Administrator (`http://localhost:8080`)
+- **Email:** `admin@unla.ac.id`
+- **Kata Sandi:** `admin123456`
+- Jalankan server melalui folder `web-admin/`: klik dua kali **`START_ADMIN_WEB.bat`** atau jalankan `node server.js`.
+
+### B. Akun Demo Mobile Android (Pelanggan, Restoran/Seller, Kurir)
+Saat aplikasi Android dibuka, kamu bisa langsung masuk menggunakan salah satu akun demo berikut (atau cukup ketuk tombol cepat **Pelanggan / Restoran / Kurir** di bawah tombol *Masuk*):
 
 | Peran | Email | Kata Sandi | Fungsi Utama |
 | --- | --- | --- | --- |
 | **Pelanggan** | `adrian@unla.ac.id` | `12345678` | Cari restoran terdekat, buka Peta GIS, lihat menu, pesan, dan lacak kurir |
-| **Restoran** | `resto@unla.ac.id` | `12345678` | Melihat pesanan masuk dan memperbarui status (`Diproses` → `Diantar`) |
+| **Restoran (Seller)** | `resto@unla.ac.id` | `12345678` | Ajukan produk/toko baru ke Admin Web, ubah titik jualan di peta, dan kelola pesanan masuk |
 | **Kurir** | `kurir@unla.ac.id` | `12345678` | Melihat rute pengantaran, menjalankan simulasi gerak kurir tiap 2 detik, dan menandai `Selesai` |
 
 ### B. Registrasi Akun Baru

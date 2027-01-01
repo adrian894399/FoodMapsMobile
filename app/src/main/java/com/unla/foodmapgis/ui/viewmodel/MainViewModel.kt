@@ -47,6 +47,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allFoods: StateFlow<List<Food>> = repository.foods
     val allOrders: StateFlow<List<Order>> = repository.orders
     val allDeliveryLocations: StateFlow<List<DeliveryLocation>> = repository.deliveryLocations
+    val serverUrl: StateFlow<String> = repository.serverUrl
+    val isServerConnected: StateFlow<Boolean> = repository.isServerConnected
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
         .stateIn(viewModelScope, SharingStarted.Eagerly, networkMonitor.isCurrentlyOnline())
@@ -67,6 +69,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedMapRestaurantId = MutableStateFlow<String?>(null)
     val selectedMapRestaurantId: StateFlow<String?> = _selectedMapRestaurantId.asStateFlow()
+
+    private val _selectedSellerRestaurantId = MutableStateFlow<String?>(null)
+    val selectedSellerRestaurantId: StateFlow<String?> = _selectedSellerRestaurantId.asStateFlow()
 
     private val _favoriteIds = MutableStateFlow<Set<String>>(emptySet())
     val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
@@ -108,12 +113,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var courierSimJob: Job? = null
 
-    /** Daftar seluruh restoran terurut dari jarak Haversine terkecil */
+    /** Daftar restoran AKTIF (approved & tidak diblokir Admin) terurut dari jarak Haversine terkecil */
     val nearestRestaurants: StateFlow<List<RestaurantWithDistance>> = combine(
         allRestaurants,
         _userLocation
     ) { rests, loc ->
-        HaversineCalculator.sortNearest(rests, loc.latitude, loc.longitude)
+        val visible = rests.filter { it.isVisibleToCustomer() }
+        HaversineCalculator.sortNearest(visible, loc.latitude, loc.longitude)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Daftar restoran yang sudah difilter kata kunci, kategori, dan radius */
@@ -125,6 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _maxRadiusKm
     ) { sorted, foods, query, cat, radius ->
         val q = query.trim().lowercase()
+        val approvedFoods = foods.filter { it.isApproved() }
         sorted.filter { item ->
             val r = item.restaurant
             val matchCat = cat == "Semua" || r.kategori.equals(cat, ignoreCase = true)
@@ -133,14 +140,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 r.nama.lowercase().contains(q) ||
                 r.spesialisasi.lowercase().contains(q) ||
                 r.kategori.lowercase().contains(q) ||
-                foods.any { f -> f.restaurantId == r.restaurantId && f.namaMakanan.lowercase().contains(q) }
+                approvedFoods.any { f -> f.restaurantId == r.restaurantId && f.namaMakanan.lowercase().contains(q) }
             matchCat && matchRadius && matchQuery
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
+        // Aktifkan aliran real-time SSE dengan Web Admin Server!
+        repository.startRealtimeSync(viewModelScope)
+
         viewModelScope.launch {
             repository.syncSeedToFirestoreIfAvailable()
+        }
+        viewModelScope.launch {
+            repository.realtimeNotification.collect { msg ->
+                if (!msg.isNullOrBlank()) {
+                    showToast(msg)
+                    repository.clearRealtimeNotification()
+                }
+            }
         }
         // Sinkronisasi otomatis antrean pesanan offline saat koneksi internet kembali (Bagian 9.1)
         viewModelScope.launch {
@@ -394,6 +412,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val user = currentUser.value ?: return
         val restId = _cartRestaurantId.value ?: return
         val rest = repository.getRestaurantById(restId) ?: return
+        if (!rest.isVisibleToCustomer()) {
+            showToast("Maaf, ${rest.nama} sedang diblokir atau belum aktif dari Admin.")
+            return
+        }
         val items = _cartItems.value
         if (items.isEmpty()) return
 
@@ -529,7 +551,142 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getOrderDetails(orderId: String): List<OrderDetail> = repository.getDetailsForOrder(orderId)
     fun getFoodsForRestaurant(restaurantId: String): List<Food> = repository.getFoodsForRestaurant(restaurantId)
+    fun getAllFoodsForSeller(restaurantId: String): List<Food> = repository.getAllFoodsForSeller(restaurantId)
     fun getRestaurantById(restaurantId: String): Restaurant? = repository.getRestaurantById(restaurantId)
+
+    // =========================================================================
+    // SELLER ↔ WEB ADMIN REAL-TIME ACTIONS (Produk, Toko Baru, Titik GIS)
+    // =========================================================================
+
+    fun selectSellerRestaurant(restaurantId: String) {
+        _selectedSellerRestaurantId.value = restaurantId
+    }
+
+    fun getOwnedRestaurantsForCurrentSeller(): List<Restaurant> {
+        val u = currentUser.value
+        val rests = allRestaurants.value
+        if (u == null) return rests.take(1)
+        val owned = rests.filter {
+            it.ownerUserId == u.userId || (!u.restaurantId.isNullOrBlank() && it.restaurantId == u.restaurantId)
+        }
+        return owned.ifEmpty {
+            listOfNotNull(rests.firstOrNull { it.restaurantId == "res_01" } ?: rests.firstOrNull())
+        }
+    }
+
+    fun getManagedRestaurantForCurrentSeller(): Restaurant? {
+        val owned = getOwnedRestaurantsForCurrentSeller()
+        val picked = _selectedSellerRestaurantId.value
+        if (!picked.isNullOrBlank()) {
+            owned.firstOrNull { it.restaurantId == picked }?.let { return it }
+        }
+        return owned.firstOrNull()
+    }
+
+    fun submitSellerProduct(
+        restaurantId: String,
+        namaMakanan: String,
+        harga: Int,
+        kategoriMenu: String,
+        deskripsi: String,
+        foto: String,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = repository.submitSellerFood(
+                restaurantId = restaurantId,
+                namaMakanan = namaMakanan,
+                harga = harga,
+                kategoriMenu = kategoriMenu,
+                deskripsi = deskripsi,
+                foto = foto
+            )
+            res.onSuccess { food ->
+                val msg = if (isServerConnected.value) {
+                    "Produk \"${food.namaMakanan}\" diajukan ke Admin Web (menunggu persetujuan)."
+                } else {
+                    "Produk \"${food.namaMakanan}\" disimpan lokal (pending). Sambungkan ke Server Admin untuk kirim real-time."
+                }
+                showToast(msg)
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengajukan produk."
+                showToast(msg)
+                onDone(false, msg)
+            }
+        }
+    }
+
+    fun submitNewSellerShop(
+        nama: String,
+        alamat: String,
+        kategori: String,
+        spesialisasi: String,
+        latitude: Double,
+        longitude: Double,
+        foto: String,
+        jamBuka: String,
+        onDone: (Boolean) -> Unit
+    ) {
+        val owner = currentUser.value ?: return
+        viewModelScope.launch {
+            val res = repository.submitNewSellerRestaurant(
+                ownerUser = owner,
+                nama = nama,
+                alamat = alamat,
+                kategori = kategori,
+                spesialisasi = spesialisasi,
+                latitude = latitude,
+                longitude = longitude,
+                foto = foto,
+                jamBuka = jamBuka
+            )
+            res.onSuccess { rest ->
+                _selectedSellerRestaurantId.value = rest.restaurantId
+                showToast("Pengajuan toko \"${rest.nama}\" dikirim ke Admin Web! Kamu bisa langsung ajukan menunya.")
+                onDone(true)
+            }.onFailure { err ->
+                showToast(err.message ?: "Gagal mengajukan toko baru.")
+                onDone(false)
+            }
+        }
+    }
+
+    fun updateSellerShopLocation(
+        restaurantId: String,
+        latitude: Double,
+        longitude: Double,
+        alamat: String? = null
+    ) {
+        viewModelScope.launch {
+            val res = repository.updateSellerLocation(restaurantId, latitude, longitude, alamat)
+            val synced = res.getOrNull() == true
+            showToast(
+                if (synced) "Titik jualan diperbarui & terkirim real-time ke Peta Admin Web!"
+                else "Titik jualan diperbarui lokal."
+            )
+        }
+    }
+
+    fun updateAdminServerUrl(url: String) {
+        viewModelScope.launch {
+            val ok = repository.updateServerUrlAndReconnect(url)
+            showToast(
+                if (ok) "Terhubung real-time ke Server Admin ($url)!"
+                else "Server Admin tidak merespons di $url. Pastikan START_ADMIN_WEB.bat aktif."
+            )
+        }
+    }
+
+    fun refreshAdminSync() {
+        viewModelScope.launch {
+            val ok = repository.refreshFromAdminServer()
+            showToast(
+                if (ok) "Data tersinkronisasi dengan Server Admin Web."
+                else "Mode lokal aktif (Server Admin Web belum terhubung)."
+            )
+        }
+    }
 
     fun showToast(message: String) {
         _toastMessage.value = message

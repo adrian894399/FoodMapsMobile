@@ -42,7 +42,8 @@ object SeedData {
             email = "resto@unla.ac.id",
             noTelepon = "0813-2200-1100",
             passwordHash = SecurityUtils.sha256("12345678"),
-            role = UserRole.RESTORAN.key
+            role = UserRole.RESTORAN.key,
+            restaurantId = "res_01"
         ),
         User(
             userId = "usr_kurir",

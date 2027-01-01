@@ -67,8 +67,9 @@ fun CartScreen(
     val userLocation by viewModel.userLocation.collectAsState()
     val paymentMethod by viewModel.paymentMethod.collectAsState()
     val allOrders by viewModel.allOrders.collectAsState()
+    val allRestaurants by viewModel.allRestaurants.collectAsState()
 
-    val restaurant = cartRestId?.let { viewModel.getRestaurantById(it) }
+    val restaurant = cartRestId?.let { id -> allRestaurants.firstOrNull { it.restaurantId == id } }
 
     Column(
         modifier = Modifier
@@ -404,8 +405,31 @@ fun CartScreen(
 
                         Spacer(Modifier.height(4.dp))
 
+                        if (!restaurant.isVisibleToCustomer()) {
+                            Surface(
+                                color = FoodMapColors.ErrorSoft,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Restoran ini sedang diblokir oleh Admin (${restaurant.blockReason.ifBlank { "tidak aktif" }}). Hapus keranjang untuk memilih restoran lain.",
+                                    fontSize = 12.sp,
+                                    color = FoodMapColors.Error,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
                         PrimaryActionButton(
-                            text = if (isOnline) "Pesan Sekarang" else "Simpan ke Antrean Offline",
+                            text = if (!restaurant.isVisibleToCustomer()) {
+                                "Restoran Sedang Diblokir Admin"
+                            } else if (isOnline) {
+                                "Pesan Sekarang"
+                            } else {
+                                "Simpan ke Antrean Offline"
+                            },
+                            enabled = restaurant.isVisibleToCustomer(),
                             onClick = {
                                 viewModel.placeOrder { order ->
                                     onOrderPlaced(order.orderId)

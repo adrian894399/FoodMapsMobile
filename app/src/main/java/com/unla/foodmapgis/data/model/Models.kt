@@ -30,19 +30,20 @@ enum class OrderStatus(val key: String, val label: String, val stepIndex: Int) {
     }
 }
 
-/** Tabel 1: Users (user_id, nama, email, no_telepon, password_hash, role) */
+/** Tabel 1: Users (user_id, nama, email, no_telepon, password_hash, role, restaurant_id) */
 data class User(
     val userId: String = "",
     val nama: String = "",
     val email: String = "",
     val noTelepon: String = "",
     val passwordHash: String = "",
-    val role: String = UserRole.PELANGGAN.key
+    val role: String = UserRole.PELANGGAN.key,
+    val restaurantId: String? = null
 ) {
     fun roleEnum(): UserRole = UserRole.fromKey(role)
 }
 
-/** Tabel 2: Restaurants (restaurant_id, nama, alamat, kategori, latitude, longitude, foto) */
+/** Tabel 2: Restaurants (restaurant_id, nama, alamat, kategori, latitude, longitude, foto + status moderasi Admin Web) */
 data class Restaurant(
     val restaurantId: String = "",
     val nama: String = "",
@@ -54,10 +55,19 @@ data class Restaurant(
     val foto: String = "",
     val rating: Double = 4.8,
     val jamBuka: String = "08.00–21.00",
-    val hargaMulai: Int = 14000
-)
+    val hargaMulai: Int = 14000,
+    val ownerUserId: String = "",
+    val ownerNama: String = "",
+    val approvalStatus: String = "approved", // approved | pending | rejected
+    val isBlocked: Boolean = false,
+    val blockReason: String = "",
+    val updatedAt: Long = 0L
+) {
+    fun isVisibleToCustomer(): Boolean =
+        approvalStatus.equals("approved", ignoreCase = true) && !isBlocked
+}
 
-/** Tabel 3: Foods (food_id, restaurant_id, nama_makanan, harga, foto, deskripsi) */
+/** Tabel 3: Foods (food_id, restaurant_id, nama_makanan, harga, foto, deskripsi + status persetujuan Admin Web) */
 data class Food(
     val foodId: String = "",
     val restaurantId: String = "",
@@ -65,8 +75,13 @@ data class Food(
     val harga: Int = 0,
     val foto: String = "",
     val deskripsi: String = "",
-    val kategoriMenu: String = "Makanan"
-)
+    val kategoriMenu: String = "Makanan",
+    val approvalStatus: String = "approved", // approved | pending | rejected
+    val rejectionReason: String = "",
+    val submittedAt: Long = 0L
+) {
+    fun isApproved(): Boolean = approvalStatus.equals("approved", ignoreCase = true)
+}
 
 /** Tabel 4: Orders (order_id, user_id, restaurant_id, courier_id, tanggal, total, status, alamat_lat, alamat_lng) */
 data class Order(
